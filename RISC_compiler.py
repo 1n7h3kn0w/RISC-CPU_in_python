@@ -1,5 +1,7 @@
 file=str(input("input the file to compile without file extention (only .ria files):\n"))+r'.ria'
 
+FILE_SIGNATURE = b':3NYA~'
+
 ReadLines=[]
 with open(file, 'r') as file:
     for line in file:
@@ -79,6 +81,8 @@ for ins in ReadLines:
 
 outfile=input('What file should this write to (no extention):\n')+r'.cri'
 
-with open(outfile, 'w') as out:
+CompiledProgram = FILE_SIGNATURE + CompiledProgram
+
+with open(outfile, 'ab') as out:
     for i in CompiledProgram:
-        out.write(str(i)+'\n')
+        out.write(i.to_bytes())

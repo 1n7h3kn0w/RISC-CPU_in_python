@@ -1,14 +1,16 @@
+FILE_SIGNATURE = b':3NYA~'
+
+
+
 class CenProcUnit:
     def __init__(self):
         self.running = True
-        self.pc = 0
-        self.reg = [0] * 8  # stored in the last 3 bits after the opcode in the opcode byte then the next byte is always the operands for that operation
-        self.ram = bytearray(256)
+        self.pc = 256
+        self.reg = bytearray(8)   # stored in the last 3 bits after the opcode in the opcode byte then the next byte is always the operands for that operation
+        self.ram = bytearray(512) # 0-255 are useable by the program ROM while 256-512 are used for instructions
         self.CF = False
-
     def NOP(self):
         return 0
-
     def ADD(self, retreg, A, B):
         self.reg[retreg] = (self.reg[A] + self.reg[B]) & 0xff
         if (self.reg[A] + self.reg[B] > 255):
@@ -16,63 +18,54 @@ class CenProcUnit:
         else:
             self.CF = False
         return 0
-
     def SUB(self, retreg, A, B):
         if ((self.reg[A] - self.reg[B]) < 0):
             self.CF = True
-            self.reg[retreg] = (self.reg[A] - self.reg[B]) + 256
+            self.reg[retreg] = ((self.reg[A] - self.reg[B]) + 256)&0xff
         else:
             self.CF = False
-            self.reg[retreg] = self.reg[A] - self.reg[B]
+            self.reg[retreg] = (self.reg[A] - self.reg[B])&0xff
         return 0
-
     def MOV(self, retreg, cadr):
         self.reg[retreg] = self.ram[cadr]
         return 0
-
     def STR(self, retreg, padr):
         self.ram[padr] = self.reg[retreg]
         return 0
-
     def AND(self, retreg, A, B):
         self.reg[retreg] = self.reg[A] & self.reg[B]
         return 0
-
     def OR(self, retreg, A, B):
         self.reg[retreg] = self.reg[A] | self.reg[B]
         return 0
-
     def XOR(self, retreg, A, B):
         self.reg[retreg] = self.reg[A] ^ self.reg[B]
         return 0
-
     def NOT(self, reg):
         self.reg[reg] = (~(self.reg[reg])) & 0xff
         return 0
-
     def JMP(self, instruct):
-        if (instruct < 129):
-            self.pc = instruct * 2
+        if (instruct < 129 and instruct > -1):
+            self.pc = ((instruct-1) * 2)+256
         else:
             return 1
         return 0
-
     def JEZ(self, dreg, madr):
         if (self.reg[dreg] == 0):
             return self.JMP(madr)
         else:
             return 0
-
     def LDI(self, dreg, imd):
-        self.reg[dreg] = imd
+        self.reg[dreg] = (imd & 0xff)
         return 0
-
     def HLT(self):
         self.running = False
-        print("end of program")
-
-    def OUT(self, preg, padr):
-        print(self.reg[preg], self.ram[padr])
+        print("\nend of program")
+    def OUT(self, mode, padr):
+        if(mode==1):
+            print(chr(self.ram[padr]), end="")
+        else:
+            print(self.ram[padr], end="")
         return 0
 
     def EXECUTE(self, ins, v1=None, v2=None, v3=None):
@@ -147,6 +140,9 @@ class CenProcUnit:
                     v1, v2, v3 = (None, None, None)
                 case "OUT":
                     v1, v2, v3 = (desreg, data, None)
+                case "ERR":
+                    print("\nAn error has occurred, exiting program!")
+                    self.HLT()
 
             yield (instruction.get(ins, "ERR"), self.EXECUTE(instruction.get(ins, "ERR"), v1, v2, v3))
 
@@ -165,37 +161,31 @@ instruction = {
     0b01010: "JEZ",  # jump to MemAddr if desreg == 0
     0b01011: "LDI",  # load an immediate, desreg = byte2
     0b01100: "HLT",  # end execution
-    0b01101: "OUT"   # print the desreg and the memaddr passed in
+    0b01101: "OUT"   # prin the memaddr passed in as an ascii char on 1 and the int val of memaddr passed in on 0
 }
 
 cpu = CenProcUnit()
 
-cpu.ram[0] = 0b01011000  # opcode 0b01011 (LDI), desreg = 0 (R0)
-cpu.ram[1] = 5            # immediate value 5
+def GetROM():
+    ROM=input("What file should be loaded, include extention:\n")
+    try:
+        with open(ROM, 'rb') as rom:
+            ROM_DATA=rom.read()
+    except FileNotFoundError as error:
+        print(error, "That file was not found, please try again.", sep="\n")
+        return GetROM()
+    ROMLEN=len(ROM_DATA)
 
-# LDI R1, 10
-cpu.ram[2] = 0b01011001  # opcode LDI, desreg = 1 (R1)
-cpu.ram[3] = 10           # immediate value 10
+    if(ROM_DATA[0:6] != FILE_SIGNATURE):
+        print("Sorry, but, that file is unsigned, and cannot be run, try again.")
+        return GetROM()
+    return ROM_DATA[6:], ROMLEN
 
-# ADD R2, R0, R1  (R2 = R0 + R1)
-cpu.ram[4] = 0b00001010  # opcode ADD, desreg = 2 (R2)
-cpu.ram[5] = (0 << 5) | (1 << 2)  # R0 and R1 packed
+ROM_DATA, ROMLEN = GetROM()
 
-# STR R2, 100 (store R2 into RAM[100])
-cpu.ram[6] = 0b00100010  # opcode STR, desreg = 2 (R2)
-cpu.ram[7] = 100         # RAM address
-
-# OUT R2, 100  (print R2 and RAM[100])
-cpu.ram[8] = 0b01101010  # opcode OUT, desreg = 2 (R2)
-cpu.ram[9] = 100         # RAM address
-
-# HLT
-cpu.ram[10] = 0b01100000  # opcode HLT
+cpu.ram[256:ROMLEN]=ROM_DATA
 
 cr = cpu.run()
 
 while(cpu.running):
-    print(next(cr))
-
-print("\n\n\n")
-print(cpu.reg, "\n\n\n", cpu.ram)
+    next(cr)
